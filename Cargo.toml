@@ -1,11 +1,11 @@
 [package]
 name = "app-version"
-description = "Release versioning for Zaku."
 version = "0.0.0"
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/buildzaku/app-version"
 edition = "2024"
 rust-version = "1.100.0"
+description = "Release versioning for Zaku."
+repository = "https://github.com/buildzaku/app-version"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [lib]
@@ -15,16 +15,6 @@ path = "src/app_version.rs"
 [[bin]]
 name = "app-version"
 path = "src/main.rs"
-
-[lints.rust]
-# Visibility.
-missing_debug_implementations = "warn"
-unreachable_pub = "warn"
-
-[lints.rustdoc]
-# Docs.
-bare_urls = "warn"
-broken_intra_doc_links = "warn"
 
 [lints.clippy]
 # Suppressions.
@@ -221,3 +211,13 @@ mismatching_type_param_order = "warn"
 no_effect_underscore_binding = "warn"
 used_underscore_binding = "warn"
 used_underscore_items = "warn"
+
+[lints.rust]
+# Visibility.
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.rustdoc]
+# Docs.
+bare_urls = "warn"
+broken_intra_doc_links = "warn"

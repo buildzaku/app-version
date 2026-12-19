@@ -2,4 +2,15 @@
 
 set -euo pipefail
 
+if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+  if ! command -v typos >/dev/null 2>&1; then
+    echo "Missing required command: typos" >&2
+    exit 1
+  fi
+fi
+
 cargo clippy "$@" --release --all-targets --all-features -- --deny warnings
+
+if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+  typos
+fi

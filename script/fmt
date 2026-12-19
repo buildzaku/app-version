@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+for arg in "$@"; do
+  case "$arg" in
+  -h | --help)
+    echo "Fix or check repository formatting."
+    echo
+    echo "Usage: ./script/fmt [OPTIONS]"
+    echo
+    echo "Options:"
+    echo "  --check     Check formatting without writing changes."
+    echo "  -h, --help  Show help."
+    exit 0
+    ;;
+  --)
+    break
+    ;;
+  esac
+done
+
+if [[ $# -gt 1 ]]; then
+  echo "Unexpected argument: $2" >&2
+  echo "Run ./script/fmt --help" >&2
+  exit 1
+fi
+if [[ $# -eq 1 && $1 != "--check" ]]; then
+  echo "Unexpected argument: $1" >&2
+  echo "Run ./script/fmt --help" >&2
+  exit 1
+fi
+
+for cmd in oxfmt tombi cargo shfmt; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Missing required command: $cmd" >&2
+    exit 1
+  fi
+done
+
+if [[ "${1:-}" == "--check" ]]; then
+  rustfmt_args=(--all -- --check)
+  shfmt_mode=--diff
+else
+  rustfmt_args=(--all)
+  shfmt_mode=--write
+fi
+
+oxfmt "$@" '**/*.{yml,yaml,json,jsonc,md}'
+tombi format "$@"
+cargo fmt "${rustfmt_args[@]}"
+shfmt --indent 2 "$shfmt_mode" script
