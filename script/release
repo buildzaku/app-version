@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+for arg in "$@"; do
+  case "$arg" in
+  -h | --help)
+    echo "Create a signed release commit and tag."
+    echo
+    echo "Usage: ./script/release <patch|minor|major>"
+    echo
+    echo "Options:"
+    echo "  -h, --help  Show help."
+    exit 0
+    ;;
+  --)
+    break
+    ;;
+  esac
+done
+
+if [[ $# -eq 0 ]]; then
+  echo "Missing version bump" >&2
+  echo "Run ./script/release --help" >&2
+  exit 1
+fi
+if [[ $# -gt 1 ]]; then
+  echo "Unexpected argument: $2" >&2
+  echo "Run ./script/release --help" >&2
+  exit 1
+fi
+
+level="$1"
+case "$level" in
+patch | minor | major)
+  ;;
+*)
+  echo "Unsupported version bump: $level" >&2
+  echo "Run ./script/release --help" >&2
+  exit 1
+  ;;
+esac
+
+for cmd in cargo cargo-set-version git gpg jq; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Missing required command: $cmd" >&2
+    exit 1
+  fi
+done
+
+branch=$(git branch --show-current)
+if [[ "$branch" != "main" ]]; then
+  echo "Releases must run from main: ${branch:-detached HEAD}" >&2
+  exit 1
+fi
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "Working tree must be clean before releasing app-version" >&2
+  exit 1
+fi
+if ! remote_main_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1); then
+  echo "Could not resolve origin/main" >&2
+  exit 1
+fi
+
+local_sha=$(git rev-parse HEAD)
+if [[ "$local_sha" != "$remote_main_sha" ]]; then
+  echo "Local main must match origin/main before releasing app-version" >&2
+  exit 1
+fi
+
+read_package_version() {
+  cargo metadata --locked --no-deps --format-version=1 | jq -er '.packages[] | select(.name == "app-version") | .version'
+}
+
+current_version=$(read_package_version)
+if [[ ! "$current_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Unsupported version: $current_version" >&2
+  exit 1
+fi
+
+IFS=. read -r major minor patch <<<"$current_version"
+case "$level" in
+major) version="$((major + 1)).0.0" ;;
+minor) version="$major.$((minor + 1)).0" ;;
+patch) version="$major.$minor.$((patch + 1))" ;;
+esac
+
+if git show-ref --verify --quiet "refs/tags/$version"; then
+  echo "Local release tag already exists: $version" >&2
+  exit 1
+fi
+if ! remote_tag=$(git ls-remote --tags origin "refs/tags/$version"); then
+  echo "Could not inspect origin release tag: $version" >&2
+  exit 1
+fi
+if [[ -n "$remote_tag" ]]; then
+  echo "Remote release tag already exists: $version" >&2
+  exit 1
+fi
+
+echo "This will create a release commit and tag for app-version $version on main."
+echo
+if ! read -r -p "Proceed? [y/N] " confirmation; then
+  echo "Could not read confirmation" >&2
+  exit 1
+fi
+case "$confirmation" in
+[yY] | [yY][eE][sS])
+  ;;
+*)
+  echo "Aborted"
+  exit 0
+  ;;
+esac
+
+files=(Cargo.toml Cargo.lock)
+cargo set-version --bump "$level"
+actual_version=$(read_package_version)
+if [[ "$actual_version" != "$version" ]]; then
+  echo "Expected app-version $version, found $actual_version" >&2
+  exit 1
+fi
+
+expected_files=$(printf '%s\n' "${files[@]}" | sort)
+changed_files=$(git diff --name-only | sort)
+if [[ "$changed_files" != "$expected_files" ]]; then
+  echo "Unexpected file changes on $branch" >&2
+  printf 'Changed files:\n%s\n' "${changed_files:-none}" >&2
+  exit 1
+fi
+
+git commit --gpg-sign --message "app-version $version" -- "${files[@]}"
+git -c gpg.format=openpgp tag --sign --message "app-version $version" "$version"
+
+echo "Push the commit and tag with:"
+echo "git push --atomic origin main $version"
